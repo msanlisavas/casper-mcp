@@ -624,15 +624,16 @@ public class IntegrationTests : IAsyncLifetime
     public async Task GetNft_WithDiscoveredToken_ReturnsDetails()
     {
         var endpoint = _options.IsTestnet ? (INetworkEndpoint)_client.Testnet : _client.Mainnet;
-        var nfts = await endpoint.NFT.GetNFTsAsync(new CSPR.Cloud.Net.Parameters.Wrapper.Nft.NFTsRequestParameters { PageSize = 1 });
+        var nfts = await endpoint.NFT.GetNFTsAsync(new CSPR.Cloud.Net.Parameters.Wrapper.Nft.NFTsRequestParameters { PageSize = 50 });
 
-        if (nfts?.Data is null || nfts.Data.Count == 0 || string.IsNullOrEmpty(nfts.Data[0].ContractPackageHash) || string.IsNullOrEmpty(nfts.Data[0].TokenId))
+        // Burned tokens stay in the list, but the API answers 404 for them one by one.
+        var nft = nfts?.Data?.FirstOrDefault(n => n.IsBurned == false && !string.IsNullOrEmpty(n.ContractPackageHash) && !string.IsNullOrEmpty(n.TokenId));
+        if (nft is null)
         {
             Assert.True(true);
             return;
         }
 
-        var nft = nfts.Data[0];
         var result = await NftTools.GetNft(_client, _options, nft.ContractPackageHash, nft.TokenId);
 
         Assert.DoesNotContain("Error", result);
