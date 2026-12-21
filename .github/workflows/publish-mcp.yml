@@ -1,0 +1,63 @@
+name: MCP Registry
+
+# Lists the release in registry.modelcontextprotocol.io from server.json. There is no stored
+# secret: the registry accepts this workflow's GitHub identity for io.github.msanlisavas/*.
+on:
+  push:
+    tags: [ 'v*' ]
+  # Publishes the version in server.json, for a release whose run on the tag failed.
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.28
+
+    steps:
+    - uses: actions/checkout@v4
+
+    # A listing cannot be changed once published, so a forgotten version bump has to stop here.
+    - name: Check that server.json matches the release
+      run: |
+        set -euo pipefail
+        version="$(jq -r .version server.json)"
+        image="$(jq -r '.packages[0].identifier' server.json)"
+        if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          echo "::error::server.json says $version, but the tag is $GITHUB_REF_NAME"; exit 1
+        fi
+        if [ "${image##*:}" != "$version" ]; then
+          echo "::error::server.json says $version, but its image is $image"; exit 1
+        fi
+        echo "IMAGE=$image" >> "$GITHUB_ENV"
+
+    # docker.yml builds the image from the same tag, and the registry reads its label.
+    - name: Wait for the Docker image
+      timeout-minutes: 15
+      run: until docker manifest inspect "$IMAGE" > /dev/null 2>&1; do sleep 10; done
+
+    - name: Install cosign
+      uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+    - name: Download and verify mcp-publisher
+      run: |
+        set -euo pipefail
+        archive=mcp-publisher_linux_amd64.tar.gz
+        base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+        curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+        curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+        cosign verify-blob \
+          --bundle "$archive.sigstore.json" \
+          --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+          --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+          "$archive"
+        tar xzf "$archive" mcp-publisher
+
+    - name: Log in to the MCP Registry
+      run: ./mcp-publisher login github-oidc
+
+    - name: Publish
+      run: ./mcp-publisher publish
