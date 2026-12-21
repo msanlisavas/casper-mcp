@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.1] - 2026-12-21
+
+### Fixed
+
+- **`GetContractEntryPoints` listed at most 10 entry points.** The API returns 10 rows unless asked
+  for more, and the tool never asked, so a contract with 35 functions was headed `35 total` above a
+  list of 10, with nothing to say the rest were missing. It now asks for 250, and takes `page` and
+  `pageSize` like the other list tools.
+- **`GetCentralizedAccounts` ignored `page` and `pageSize`.** Every call returned the first 10
+  accounts, and page 2 printed those same 10 under the heading `Page 2`. CSPR.Cloud.Net 4.3.0
+  accepted the paging and never sent it; fixed upstream in 4.4.0.
+- **`CreateAwaitingDeploy` and `GetAwaitingDeploy` use the format CSPR.cloud documents.** The deploy
+  is sent in a `deploy` property, and the stored deploy is read from the documented response. Also
+  fixed upstream in 4.4.0. These endpoints need a CSPR.cloud plan that includes them, so this follows
+  the documentation and has not been run against the live API.
+
+### Changed
+
+- Upgraded CSPR.Cloud.Net 4.3.0 → 4.4.0, which covers CSPR.cloud API 2.15.0. No tool was added,
+  removed or renamed.
+
 ## [3.4.0] - 2026-11-12
 
 ### Fixed

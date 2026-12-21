@@ -603,7 +603,7 @@ agent = Agent(
 | Tool | Description |
 |---|---|
 | `GetContract` | Get smart contract info by hash |
-| `GetContractEntryPoints` | Get callable entry points of a contract |
+| `GetContractEntryPoints` | Get all callable entry points of a contract |
 | `GetContracts` | Get a paginated list of all contracts |
 | `GetContractTypes` | Get the list of contract types |
 | `GetContractEntryPointCosts` | Get cost statistics for a contract entry point |
@@ -681,7 +681,7 @@ agent = Agent(
 | Tool | Description |
 |---|---|
 | `GetCentralizedAccountInfo` | Get centralized account information by account hash |
-| `GetCentralizedAccounts` | Get a list of centralized account information entries |
+| `GetCentralizedAccounts` | Get a paginated list of centralized account information entries |
 
 ### DEX Tools
 | Tool | Description |

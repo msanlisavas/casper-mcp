@@ -63,10 +63,20 @@ public static class ContractTools
     public static async Task<string> GetContractEntryPoints(
         CasperCloudRestClient client,
         CasperMcpOptions options,
-        [Description("The contract hash")] string contractHash)
+        [Description("The contract hash")] string contractHash,
+        [Description("Page number (default: 1)")] int page = 1,
+        [Description("Number of results per page (default: 250, max: 250)")] int pageSize = 250)
     {
         var endpoint = options.IsTestnet ? (INetworkEndpoint)client.Testnet : client.Mainnet;
-        var result = await endpoint.Contract.GetContractEntryPointsAsync(contractHash);
+        // The API returns 10 rows unless asked for more, so without a page size a longer contract
+        // silently lost the rest of its functions. The default asks for all of them.
+        var parameters = new ContractEntryPointsRequestParameters
+        {
+            PageNumber = page,
+            PageSize = Math.Min(pageSize, 250)
+        };
+
+        var result = await endpoint.Contract.GetContractEntryPointsAsync(contractHash, parameters);
 
         if (result?.Data is null || result.Data.Count == 0)
             return $"No entry points found for contract: {contractHash}";
@@ -79,6 +89,12 @@ public static class ContractTools
         foreach (var ep in result.Data)
         {
             sb.AppendLine($"- **{ep.Name ?? "unnamed"}** (ID: {ep.Id})");
+        }
+
+        if (result.PageCount > 1)
+        {
+            sb.AppendLine($"---");
+            sb.AppendLine($"Page {page} of {result.PageCount}");
         }
 
         return sb.ToString();
