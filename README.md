@@ -535,7 +535,7 @@ agent = Agent(
 )
 ```
 
-## Available Tools (88 tools)
+## Available Tools (100 tools)
 
 > **Names, not just hashes (v3.3.0).** Tools return the human-readable identity of the entities they
 > describe — validator and account names from the on-chain
@@ -560,6 +560,7 @@ agent = Agent(
 | `GetAccountInfo` | Get detailed account info including balance, staking, and delegation status |
 | `GetAccountBalance` | Get CSPR balance breakdown (liquid, staked, delegated) |
 | `GetAccountDeploys` | Get deploy (transaction) history for an account |
+| `GetAccountTransactions` | Get every transaction that involves an account, including ones others sent |
 | `GetAccountDelegations` | Get delegation info — which validators the account delegates to |
 | `GetAccounts` | Get a paginated list of all accounts |
 | `GetAccountContractPackages` | Get contract packages deployed by an account |
@@ -570,6 +571,9 @@ agent = Agent(
 | `GetPurseDelegationRewards` | Get delegation rewards for a specific purse |
 | `GetTotalPurseDelegationRewards` | Get total delegation rewards for a specific purse |
 | `GetAccountUndelegations` | Get pending undelegations (released 7 eras after creation) |
+| `GetAccountEraDelegationRewards` | Get delegation rewards per era with their USD value at the time |
+| `GetPurseEraDelegationRewards` | Get a purse's delegation rewards per era with their USD value at the time |
+| `GetAssociatedAccounts` | Get the accounts a key can sign for, such as multisig accounts |
 
 ### Block Tools
 | Tool | Description |
@@ -632,6 +636,7 @@ agent = Agent(
 | `GetFtDexRates` | Get historical token-to-token DEX rates |
 | `GetFtDailyDexRateLatest` | Get the latest daily token-to-token DEX rate |
 | `GetFtDailyDexRates` | Get historical daily token-to-token DEX rates |
+| `GetFtDailyVolumes` | Get a token's DEX trading volume per day |
 
 ### NFT Tools (CEP-47 / CEP-78)
 | Tool | Description |
@@ -662,6 +667,7 @@ agent = Agent(
 | `GetNetworkStatus` | Get network status — active validators, era, total stake |
 | `GetEraInfo` | Get current era information |
 | `GetSupplyInfo` | Get CSPR total and circulating supply |
+| `GetNodeStatus` | Get the node version, last added block and start of the current era |
 | `GetNetworkActivity` | Count the last 1–24 hours: blocks, transactions by category, native transfers, contract calls, failures, fees paid and distinct senders |
 
 ### Bidder Tools
@@ -675,6 +681,7 @@ agent = Agent(
 |---|---|
 | `GetCurrentCurrencyRate` | Get the current CSPR exchange rate for a currency |
 | `GetHistoricalCurrencyRates` | Get historical CSPR exchange rates |
+| `GetDailyCurrencyRates` | Get one CSPR exchange rate per day, optionally between two dates |
 | `GetCurrencies` | Get the list of supported currencies |
 
 ### Centralized Account Tools
@@ -688,11 +695,20 @@ agent = Agent(
 |---|---|
 | `GetDexes` | Get a list of all decentralized exchanges |
 | `GetSwaps` | Get a paginated list of token swaps |
+| `GetPair24hVolumes` | Get what a token pair traded in the last 24 hours |
 
 ### CSPR.name Tools
 | Tool | Description |
 |---|---|
 | `ResolveCsprName` | Resolve a CSPR.name to an account hash |
+| `GetAccountCsprNames` | Get the CSPR.names that point to an account |
+
+### dApp Tools
+| Tool | Description |
+|---|---|
+| `GetDapps` | Get dApps by recent activity, or search them by name |
+| `GetDapp` | Get one dApp with its owner and main contract package |
+| `GetDappTransactions` | Get the latest transactions that used a dApp |
 
 ### Awaiting Deploy Tools
 | Tool | Description |
@@ -792,7 +808,7 @@ casper-mcp/
 │   ├── Middleware/        # HTTP middleware (per-agent key check, apikey auth)
 │   ├── Observability/     # OpenTelemetry wiring, tool telemetry, key fingerprint
 │   ├── Remote/            # Per-request client factory, header parsing, error mapping, tool filter
-│   ├── Tools/             # MCP tool implementations (83 read + 5 stdio-only write)
+│   ├── Tools/             # MCP tool implementations (95 read + 5 stdio-only write)
 │   ├── Writes/            # Local signer: fail-closed policy engine, ledger, introspector, builder
 │   └── Program.cs         # Entry point, DI setup, dual transport
 ├── tests/CasperMcp.Tests/ # Unit + middleware + integration + HTTP-pipeline tests

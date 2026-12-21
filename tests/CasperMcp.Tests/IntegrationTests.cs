@@ -11,7 +11,7 @@ namespace CasperMcp.Tests;
 /// Set CSPR_CLOUD_TESTNET_API_KEY environment variable or they use the public testnet key.
 /// </summary>
 [Collection("Integration")]
-public class IntegrationTests : IAsyncLifetime
+public class IntegrationTests
 {
     private readonly CasperCloudRestClient _client;
     private readonly CasperMcpOptions _options;
@@ -19,10 +19,32 @@ public class IntegrationTests : IAsyncLifetime
     // Known testnet public key (a validator on testnet)
     private const string TestPublicKey = "0106ca7c39cd272dbf21a86eeb3b36b7c26e2e9b94af64292419f7862936bca2ca";
 
-    // Rate-limit throttle: ensure minimum delay between tests to avoid CSPR Cloud TooManyRequests
-    private static readonly SemaphoreSlim _throttle = new(1, 1);
-    private static DateTime _lastTestStart = DateTime.MinValue;
-    private static readonly TimeSpan _delayBetweenTests = TimeSpan.FromMilliseconds(350);
+    // The shared key allows 120 requests a minute and the suite makes more than that. Counting requests
+    // instead of spacing out tests keeps it under the limit however many calls a tool makes.
+    private static readonly HttpMessageHandler _limited =
+        new RequestLimiter(100, TimeSpan.FromMinutes(1)) { InnerHandler = new SocketsHttpHandler() };
+
+    private sealed class RequestLimiter(int limit, TimeSpan window) : DelegatingHandler
+    {
+        private readonly SemaphoreSlim _gate = new(1, 1);
+        private readonly Queue<DateTime> _sent = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_sent.Count >= limit && _sent.Dequeue() + window - DateTime.UtcNow is { Ticks: > 0 } wait)
+                    await Task.Delay(wait, cancellationToken);
+                _sent.Enqueue(DateTime.UtcNow);
+            }
+            finally
+            {
+                _gate.Release();
+            }
+            return await base.SendAsync(request, cancellationToken);
+        }
+    }
 
     public IntegrationTests()
     {
@@ -30,27 +52,10 @@ public class IntegrationTests : IAsyncLifetime
                      ?? "55f79117-fc4d-4d60-9956-65423f39a06a";
 
         var config = new CasperCloudClientConfig(apiKey);
-        _client = new CasperCloudRestClient(config);
+        // A request may wait for the limiter, which counts towards the client's timeout.
+        _client = new CasperCloudRestClient(config, new HttpClient(_limited, disposeHandler: false) { Timeout = TimeSpan.FromMinutes(3) });
         _options = new CasperMcpOptions { Network = "testnet" };
     }
-
-    public async Task InitializeAsync()
-    {
-        await _throttle.WaitAsync();
-        try
-        {
-            var elapsed = DateTime.UtcNow - _lastTestStart;
-            if (elapsed < _delayBetweenTests)
-                await Task.Delay(_delayBetweenTests - elapsed);
-            _lastTestStart = DateTime.UtcNow;
-        }
-        finally
-        {
-            _throttle.Release();
-        }
-    }
-
-    public Task DisposeAsync() => Task.CompletedTask;
 
     // ==================== Network Tools ====================
 
@@ -1121,5 +1126,70 @@ public class IntegrationTests : IAsyncLifetime
         var result = await ValidatorTools.GetValidatorInfo(_client, _options, TestPublicKey);
 
         Assert.Contains("MAKE", result);
+    }
+
+    // ==================== Tools added in 3.5.0 ====================
+
+    [Fact]
+    public async Task GetDapps_And_Its_Details_And_Transactions_ReturnData()
+    {
+        var list = await DappTools.GetDapps(_client, _options, pageSize: 3);
+        Assert.Contains("Transactions in the last 30 days", list);
+
+        var id = System.Text.RegularExpressions.Regex.Match(list, "ID: ([0-9a-f]+)").Groups[1].Value;
+        Assert.Contains("Main Contract Package", await DappTools.GetDapp(_client, _options, id));
+        Assert.Contains("dApp Transactions", await DappTools.GetDappTransactions(_client, _options, id, pageSize: 2));
+    }
+
+    [Fact]
+    public async Task GetAccountTransactions_ReturnsTheFeed()
+    {
+        var result = await AccountTools.GetAccountTransactions(_client, _options, TestPublicKey, pageSize: 3);
+
+        Assert.Contains("Account Transactions", result);
+        Assert.Contains("Block:", result);
+    }
+
+    [Fact]
+    public async Task Account_Links_And_Names_Answer()
+    {
+        Assert.Matches("Associated Accounts|No accounts", await AccountTools.GetAssociatedAccounts(_client, _options, TestPublicKey));
+        Assert.Matches("CSPR.names|No CSPR.names", await CsprNameTools.GetAccountCsprNames(_client, _options, TestPublicKey));
+    }
+
+    [Fact]
+    public async Task Era_Delegation_Rewards_Answer_For_An_Account_And_A_Purse()
+    {
+        const string purse = "uref-fc3f0684d19865a5c020536e499dd3d9cf1c08201b85474762e86de7e85c0d34-007";
+
+        Assert.Matches("Delegation Rewards per Era|No delegation rewards", await AccountTools.GetAccountEraDelegationRewards(_client, _options, TestPublicKey, pageSize: 3));
+        Assert.Contains("CSPR", await AccountTools.GetPurseEraDelegationRewards(_client, _options, purse, pageSize: 3));
+    }
+
+    [Fact]
+    public async Task GetDailyCurrencyRates_Honours_The_Dates()
+    {
+        var result = await CurrencyTools.GetDailyCurrencyRates(
+            _client, _options, "1", fromDate: new DateTime(2026, 8, 1), toDate: new DateTime(2026, 8, 5));
+
+        Assert.Contains("2026-08-02:", result);
+        Assert.DoesNotContain("2026-07", result);
+        Assert.DoesNotContain("2026-08-06", result);
+    }
+
+    [Fact]
+    public async Task GetNodeStatus_ReturnsTheVersion()
+    {
+        Assert.Contains("Node Version:** 2.", await NetworkTools.GetNodeStatus(_client, _options));
+    }
+
+    [Fact]
+    public async Task Volumes_Answer_For_A_Traded_Token_And_Its_Pair()
+    {
+        var swap = (await _client.Testnet.Swap.GetSwapsAsync())!.Data[0];
+
+        Assert.Contains("Daily Trading Volume", await FtRateTools.GetFtDailyVolumes(_client, _options, swap.Token0ContractPackageHash, pageSize: 3));
+        // The pair may not have traded in the last 24 hours.
+        Assert.Matches("24h Volume|No trades", await DexTools.GetPair24hVolumes(_client, _options, swap.PairContractPackageHash));
     }
 }

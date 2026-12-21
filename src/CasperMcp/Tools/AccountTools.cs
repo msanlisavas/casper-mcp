@@ -3,6 +3,9 @@ using System.Text;
 using CasperMcp.Configuration;
 using CasperMcp.Helpers;
 using CSPR.Cloud.Net.Clients;
+using CSPR.Cloud.Net.Enums;
+using CSPR.Cloud.Net.Objects.Abstract;
+using CSPR.Cloud.Net.Objects.Delegate;
 using CSPR.Cloud.Net.Parameters.OptionalParameters.Account;
 using CSPR.Cloud.Net.Parameters.Wrapper.Accounts;
 using CSPR.Cloud.Net.Parameters.Wrapper.Contract;
@@ -472,6 +475,143 @@ public static class AccountTools
         sb.AppendLine($"## Total Purse Delegation Rewards");
         sb.AppendLine($"- **Purse:** {FormattingHelpers.FormatHash(purseUref)}");
         sb.AppendLine($"- **Total Rewards:** {FormattingHelpers.MotesToCspr(total)}");
+
+        return sb.ToString();
+    }
+
+    [McpServerTool, Description("Get every transaction that involves a Casper Network account, newest first, including ones other accounts sent. GetAccountDeploys lists only those the account sent itself.")]
+    public static async Task<string> GetAccountTransactions(
+        CasperCloudRestClient client,
+        CasperMcpOptions options,
+        [Description("The public key or account hash")] string accountIdentifier,
+        [Description("Page number (default: 1)")] int page = 1,
+        [Description("Number of results per page (default: 10, max: 250)")] int pageSize = 10)
+    {
+        var endpoint = options.IsTestnet ? (INetworkEndpoint)client.Testnet : client.Mainnet;
+        var result = await endpoint.Deploy.GetAccountFeedTransactionsAsync(accountIdentifier, TransactionFeed.Request(page, pageSize));
+
+        if (result?.Data is null || result.Data.Count == 0)
+            return $"No transactions found for account: {accountIdentifier}";
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"## Account Transactions (Page {page}, {result.ItemCount} total)");
+        TransactionFeed.AppendTo(sb, result.Data);
+
+        sb.AppendLine($"---");
+        sb.AppendLine($"Page {page} of {result.PageCount}");
+
+        return sb.ToString();
+    }
+
+    [McpServerTool, Description("Get the Casper Network accounts that list a given account among their signing keys, such as the multisig accounts it can sign for. An account is normally listed under its own key too.")]
+    public static async Task<string> GetAssociatedAccounts(
+        CasperCloudRestClient client,
+        CasperMcpOptions options,
+        [Description("The public key or account hash of the signer")] string accountIdentifier,
+        [Description("Page number (default: 1)")] int page = 1,
+        [Description("Number of results per page (default: 10, max: 250)")] int pageSize = 10)
+    {
+        var endpoint = options.IsTestnet ? (INetworkEndpoint)client.Testnet : client.Mainnet;
+        var parameters = new AssociatedAccountsRequestParameters
+        {
+            PageNumber = page,
+            PageSize = Math.Min(pageSize, 250)
+        };
+        parameters.OptionalParameters.AccountInfo = true;
+        parameters.OptionalParameters.CentralizedAccountInfo = true;
+        parameters.OptionalParameters.CsprName = true;
+
+        var result = await endpoint.Account.GetAssociatedAccountsAsync(accountIdentifier, parameters);
+
+        if (result?.Data is null || result.Data.Count == 0)
+            return $"No accounts list this account as a signing key: {accountIdentifier}";
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"## Associated Accounts (Page {page}, {result.ItemCount} total)");
+
+        foreach (var account in result.Data)
+        {
+            sb.AppendLine($"---");
+            sb.AppendLine($"- **Account:** {NameHelpers.Labeled(NameHelpers.DisplayName(account.AccountInfo, account.CentralizedAccountInfo, account.CsprName), account.PublicKey ?? account.AccountHash)}");
+            sb.AppendLine($"  Balance: {FormattingHelpers.MotesToCspr(account.Balance)}");
+            sb.AppendLine($"  Deployment Threshold: {account.DeploymentThreshold?.ToString() ?? "N/A"} | Key Management Threshold: {account.KeyManagementThreshold?.ToString() ?? "N/A"}");
+        }
+
+        sb.AppendLine($"---");
+        sb.AppendLine($"Page {page} of {result.PageCount}");
+
+        return sb.ToString();
+    }
+
+    [McpServerTool, Description("Get a Casper Network account's delegation rewards per era, newest first, with their USD value at the time. Can be limited to one validator and a range of eras.")]
+    public static async Task<string> GetAccountEraDelegationRewards(
+        CasperCloudRestClient client,
+        CasperMcpOptions options,
+        [Description("The public key of the delegator account")] string publicKey,
+        [Description("Only rewards from this validator's public key (optional)")] string? validatorPublicKey = null,
+        [Description("First era to include (optional)")] string? fromEraId = null,
+        [Description("Last era to include (optional)")] string? toEraId = null,
+        [Description("Page number (default: 1)")] int page = 1,
+        [Description("Number of results per page (default: 10, max: 250)")] int pageSize = 10)
+    {
+        var endpoint = options.IsTestnet ? (INetworkEndpoint)client.Testnet : client.Mainnet;
+        var result = await endpoint.Delegate.GetAccountEraDelegationRewardsAsync(
+            publicKey, EraRewardsRequest(validatorPublicKey, fromEraId, toEraId, page, pageSize));
+
+        return FormatEraRewards(result, $"account: {publicKey}", page);
+    }
+
+    [McpServerTool, Description("Get the delegation rewards per era of a purse that delegates on the Casper Network, newest first, with their USD value at the time.")]
+    public static async Task<string> GetPurseEraDelegationRewards(
+        CasperCloudRestClient client,
+        CasperMcpOptions options,
+        [Description("The purse URef")] string purseUref,
+        [Description("Only rewards from this validator's public key (optional)")] string? validatorPublicKey = null,
+        [Description("First era to include (optional)")] string? fromEraId = null,
+        [Description("Last era to include (optional)")] string? toEraId = null,
+        [Description("Page number (default: 1)")] int page = 1,
+        [Description("Number of results per page (default: 10, max: 250)")] int pageSize = 10)
+    {
+        var endpoint = options.IsTestnet ? (INetworkEndpoint)client.Testnet : client.Mainnet;
+        var result = await endpoint.Delegate.GetPurseEraDelegationRewardsAsync(
+            purseUref, EraRewardsRequest(validatorPublicKey, fromEraId, toEraId, page, pageSize));
+
+        return FormatEraRewards(result, $"purse: {purseUref}", page);
+    }
+
+    private static EraDelegationRewardsRequestParameters EraRewardsRequest(
+        string? validatorPublicKey, string? fromEraId, string? toEraId, int page, int pageSize)
+    {
+        var parameters = new EraDelegationRewardsRequestParameters
+        {
+            PageNumber = page,
+            PageSize = Math.Min(pageSize, 250)
+        };
+        parameters.FilterParameters.ValidatorPublicKey = validatorPublicKey!;
+        parameters.FilterParameters.FromEraId = fromEraId!;
+        parameters.FilterParameters.ToEraId = toEraId!;
+        parameters.SortingParameters.OrderByEraId = true;
+        parameters.SortingParameters.SortType = SortType.Descending;
+        parameters.OptionalParameters.Rate = 1; // USD
+        return parameters;
+    }
+
+    private static string FormatEraRewards(PaginatedResponse<EraDelegationRewardData>? result, string owner, int page)
+    {
+        if (result?.Data is null || result.Data.Count == 0)
+            return $"No delegation rewards found for {owner}";
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"## Delegation Rewards per Era (Page {page}, {result.ItemCount} total)");
+
+        foreach (var reward in result.Data)
+        {
+            var usd = FormattingHelpers.MotesToUsd(reward.Amount, reward.Rate);
+            sb.AppendLine($"- **Era {reward.EraId?.ToString() ?? "N/A"}:** {FormattingHelpers.MotesToCspr(reward.Amount)}{(usd is null ? "" : $" ({usd} at the time)")} | {FormattingHelpers.FormatTimestamp(reward.Timestamp)}");
+        }
+
+        sb.AppendLine($"---");
+        sb.AppendLine($"Page {page} of {result.PageCount}");
 
         return sb.ToString();
     }

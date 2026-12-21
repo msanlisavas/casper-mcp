@@ -3,6 +3,7 @@ using System.Text;
 using CasperMcp.Configuration;
 using CasperMcp.Helpers;
 using CSPR.Cloud.Net.Clients;
+using CSPR.Cloud.Net.Enums;
 using CSPR.Cloud.Net.Parameters.Filtering.Ft;
 using CSPR.Cloud.Net.Parameters.Wrapper.Ft;
 using ModelContextProtocol.Server;
@@ -279,6 +280,47 @@ public static class FtRateTools
             sb.AppendLine($"  Volume: {rate.Volume ?? "N/A"} | DEX: {rate.DexId?.ToString() ?? "N/A"}");
             sb.AppendLine($"  Date: {rate.Date ?? "N/A"}");
         }
+
+        sb.AppendLine($"---");
+        sb.AppendLine($"Page {page} of {result.PageCount}");
+
+        return sb.ToString();
+    }
+
+    [McpServerTool, Description("Get a fungible token's DEX trading volume per day on the Casper Network, newest first.")]
+    public static async Task<string> GetFtDailyVolumes(
+        CasperCloudRestClient client,
+        CasperMcpOptions options,
+        [Description("The token's contract package hash")] string contractPackageHash,
+        [Description("The currency ID for the value (default: 1 for USD)")] string currencyId = "1",
+        [Description("First day to include, UTC, e.g. 2026-12-01 (optional)")] DateTime? fromDate = null,
+        [Description("Last day to include, UTC, e.g. 2026-12-31 (optional)")] DateTime? toDate = null,
+        [Description("Page number (default: 1)")] int page = 1,
+        [Description("Number of results per page (default: 10, max: 250)")] int pageSize = 10)
+    {
+        var endpoint = options.IsTestnet ? (INetworkEndpoint)client.Testnet : client.Mainnet;
+        var parameters = new FTDailyVolumeRequestParameters
+        {
+            PageNumber = page,
+            PageSize = Math.Min(pageSize, 250)
+        };
+        parameters.FilterParameters.CurrencyId = currencyId;
+        parameters.FilterParameters.From = fromDate;
+        parameters.FilterParameters.To = FormattingHelpers.EndOfDay(toDate);
+        parameters.SortingParameters.OrderByDate = true;
+        parameters.SortingParameters.SortType = SortType.Descending;
+
+        var result = await endpoint.FT.GetFTDailyVolumesAsync(contractPackageHash, parameters);
+
+        if (result?.Data is null || result.Data.Count == 0)
+            return $"No trading volume found for token: {contractPackageHash}";
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"## Daily Trading Volume (Page {page}, {result.ItemCount} total)");
+        sb.AppendLine($"Token: {contractPackageHash}");
+
+        foreach (var day in result.Data)
+            sb.AppendLine(FormattableString.Invariant($"- {day.Date:yyyy-MM-dd}: {FormattingHelpers.FormatAmount(day.Volume)} {FormattingHelpers.CurrencyName(currencyId)} | {FormattingHelpers.FormatAmount(day.TokenVolume)} tokens"));
 
         sb.AppendLine($"---");
         sb.AppendLine($"Page {page} of {result.PageCount}");

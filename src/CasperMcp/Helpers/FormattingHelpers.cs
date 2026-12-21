@@ -132,4 +132,32 @@ public static class FormattingHelpers
         if (value is null) return "N/A";
         return value.Value.ToString("N9", Inv);
     }
+
+    /// <summary>
+    /// For amounts already in whole units, such as trading volumes. CSPR.cloud sends them as strings
+    /// with up to 30 decimals; two are enough, except below 1, where they could all be zeros.
+    /// </summary>
+    public static string FormatAmount(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "N/A";
+        if (!decimal.TryParse(value, NumberStyles.Float, Inv, out var d)) return value;
+        return d.ToString(Math.Abs(d) >= 1 ? "N2" : "0.########", Inv);
+    }
+
+    /// <summary>What an amount of motes is worth at a price per CSPR, or null when either is missing.</summary>
+    public static string? MotesToUsd(string? motes, decimal? usdPerCspr)
+    {
+        if (usdPerCspr is null || !decimal.TryParse(motes, NumberStyles.Integer, Inv, out var value)) return null;
+        return string.Format(Inv, "${0:N2}", value / 1_000_000_000m * usdPerCspr.Value);
+    }
+
+    /// <summary>CSPR.cloud identifies currencies by number; 1 is the US dollar.</summary>
+    public static string CurrencyName(string? currencyId) => currencyId == "1" ? "USD" : $"currency {currencyId}";
+
+    /// <summary>
+    /// The last second of a day, for date ranges that include their last day. CSPR.cloud disagrees
+    /// with itself here: a <c>to</c> of midnight includes that day for daily rates and leaves it out
+    /// for daily volumes. The end of the day means the same to both.
+    /// </summary>
+    public static DateTime? EndOfDay(DateTime? day) => day?.Date.AddDays(1).AddSeconds(-1);
 }

@@ -3,6 +3,7 @@ using System.Text;
 using CasperMcp.Configuration;
 using CasperMcp.Helpers;
 using CSPR.Cloud.Net.Clients;
+using CSPR.Cloud.Net.Enums;
 using CSPR.Cloud.Net.Parameters.Wrapper.Rate;
 using ModelContextProtocol.Server;
 
@@ -94,6 +95,44 @@ public static class CurrencyTools
         {
             sb.AppendLine($"- **ID:** {currency.Id?.ToString() ?? "N/A"} | **Code:** {currency.Code ?? "N/A"} | **Type ID:** {currency.TypeId?.ToString() ?? "N/A"}");
         }
+
+        sb.AppendLine($"---");
+        sb.AppendLine($"Page {page} of {result.PageCount}");
+
+        return sb.ToString();
+    }
+
+    [McpServerTool, Description("Get one CSPR exchange rate per day for a currency, newest first. Better than GetHistoricalCurrencyRates for a price trend or the price on a date.")]
+    public static async Task<string> GetDailyCurrencyRates(
+        CasperCloudRestClient client,
+        CasperMcpOptions options,
+        [Description("The currency ID (default: 1 for USD, see GetCurrencies)")] string currencyId = "1",
+        [Description("First day to include, UTC, e.g. 2026-12-01 (optional)")] DateTime? fromDate = null,
+        [Description("Last day to include, UTC, e.g. 2026-12-31 (optional)")] DateTime? toDate = null,
+        [Description("Page number (default: 1)")] int page = 1,
+        [Description("Number of results per page (default: 10, max: 250)")] int pageSize = 10)
+    {
+        var endpoint = options.IsTestnet ? (INetworkEndpoint)client.Testnet : client.Mainnet;
+        var parameters = new RateDailyRequestParameters
+        {
+            PageNumber = page,
+            PageSize = Math.Min(pageSize, 250)
+        };
+        parameters.FilterParameters.From = fromDate;
+        parameters.FilterParameters.To = FormattingHelpers.EndOfDay(toDate);
+        parameters.SortingParameters.OrderByTrackedAt = true;
+        parameters.SortingParameters.SortType = SortType.Descending;
+
+        var result = await endpoint.Rate.GetDailyCurrencyRatesAsync(currencyId, parameters);
+
+        if (result?.Data is null || result.Data.Count == 0)
+            return $"No daily rates found for currency ID: {currencyId}";
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"## Daily CSPR Rates in {FormattingHelpers.CurrencyName(currencyId)} (Page {page}, {result.ItemCount} total)");
+
+        foreach (var rate in result.Data)
+            sb.AppendLine(FormattableString.Invariant($"- {rate.Created:yyyy-MM-dd}: {rate.Amount}"));
 
         sb.AppendLine($"---");
         sb.AppendLine($"Page {page} of {result.PageCount}");

@@ -110,4 +110,25 @@ public static class NetworkTools
 
         return sb.ToString();
     }
+
+    [McpServerTool, Description("Get the software version the Casper Network node runs, its last added block and when the current era began.")]
+    public static async Task<string> GetNodeStatus(
+        CasperCloudRestClient client,
+        CasperMcpOptions options)
+    {
+        var endpoint = options.IsTestnet ? (INetworkEndpoint)client.Testnet : client.Mainnet;
+        var state = await endpoint.Network.GetNetworkStateAsync();
+
+        if (state is null)
+            return "Unable to retrieve node status.";
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"## Node Status ({(options.IsTestnet ? "Testnet" : "Mainnet")})");
+        sb.AppendLine($"- **Node Version:** {state.BuildVersion ?? "N/A"}");
+        sb.AppendLine($"- **Last Block:** {FormattingHelpers.FormatNumber(state.LastAddedBlock?.Height)} at {FormattingHelpers.FormatTimestamp(state.LastAddedBlock?.Timestamp)}");
+        sb.AppendLine($"- **Era:** {state.LastAddedBlock?.EraId?.ToString() ?? "N/A"}, began {FormattingHelpers.FormatTimestamp(state.LastSwitchBlock?.Timestamp)}");
+        sb.AppendLine($"- **Gas Price:** {state.LastAddedBlock?.CurrentGasPrice?.ToString() ?? "N/A"}");
+
+        return sb.ToString();
+    }
 }

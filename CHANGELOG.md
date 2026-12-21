@@ -5,7 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.4.1] - 2026-12-21
+## [3.5.0] - 2026-12-21
+
+### Added
+
+Twelve read tools for what CSPR.cloud API 2.15.0 added, each run against the live API:
+
+- **dApps:** `GetDapps` lists them by recent activity and searches by name, `GetDapp` shows one with
+  its owner and main contract, and `GetDappTransactions` shows what its users are doing.
+- **Accounts:** `GetAccountTransactions` lists every transaction that involves an account, where
+  `GetAccountDeploys` only has the ones it sent. `GetAssociatedAccounts` finds the multisig accounts a
+  key can sign for. `GetAccountCsprNames` is the reverse of `ResolveCsprName`.
+- **Staking income:** `GetAccountEraDelegationRewards` and `GetPurseEraDelegationRewards` give the
+  reward of each era with its USD value at the time, for one validator or a range of eras.
+- **Trading:** `GetFtDailyVolumes` gives a token's DEX volume per day, and `GetPair24hVolumes` what a
+  pair traded in the last 24 hours.
+- **`GetDailyCurrencyRates`** gives one CSPR rate per day, for a price trend or the price on a date.
+- **`GetNodeStatus`** gives the node version, the last block and when the era began.
+
+`toDate` includes that day in both date-range tools. CSPR.cloud includes it for rates and leaves it
+out for volumes, so the tools ask up to the last second of the day.
+
+`GetSwaps` now prints each swap's pair, which `GetPair24hVolumes` needs.
 
 ### Fixed
 
@@ -23,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Upgraded CSPR.Cloud.Net 4.3.0 → 4.4.0, which covers CSPR.cloud API 2.15.0. No tool was added,
+- Upgraded CSPR.Cloud.Net 4.3.0 → 4.4.0, which covers CSPR.cloud API 2.15.0. No tool was
   removed or renamed.
 
 ## [3.4.0] - 2026-11-12
